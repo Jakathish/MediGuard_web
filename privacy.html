@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy - MedicGuard</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js"></script>
+    <style>
+        .privacy-box {
+            line-height: 1.6;
+            color: var(--text-muted);
+            font-size: 15px;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-layout">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <img src="logo.png"
+style="width:44px;height:44px;border-radius:10px;
+margin-bottom:8px;display:block;">
+                <h2>MedicGuard</h2>
+            </div>
+            <ul class="nav-links">
+                <li><a href="dashboard.html">📊 Dashboard</a></li>
+                <li><a href="analyze.html">📸 AI Scanner</a></li>
+                <li><a href="inventory.html">💊 Inventory</a></li>
+                <li><a href="reports.html">📈 Reports</a></li>
+                <li><a href="profile.html">👤 Profile</a></li>
+                <li><a href="privacy.html" class="active">🔒 Privacy</a></li>
+            </ul>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="header">
+                <div class="header-title">
+                    <h1>Privacy Policy</h1>
+                    <p>Learn how we handle and protect your data</p>
+                </div>
+                <button class="logout-btn" onclick="handleLogout()">Log Out</button>
+            </header>
+
+            <div class="card-panel">
+                <div id="privacyContent" class="privacy-box">
+                    Loading privacy policy from server...
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            try {
+                const response = await fetch(API_BASE + 'privacy_policy.php');
+                const text = await response.text();
+                
+                try {
+                    // If it returns JSON format
+                    const json = JSON.parse(text);
+                    if (json.policy || json.data || json.content) {
+                        document.getElementById('privacyContent').innerText = json.policy || json.data || json.content;
+                    } else {
+                        document.getElementById('privacyContent').innerText = text;
+                    }
+                } catch(e) {
+                    // If it returns pure HTML or plain text directly
+                    document.getElementById('privacyContent').innerHTML = text;
+                }
+            } catch (err) {
+                document.getElementById('privacyContent').innerHTML = 
+                    "<div style='color: var(--danger);'>Could not load the privacy policy. Connection to backend failed.</div>";
+            }
+        });
+        function handleLogout() {
+            // This triggers the native browser popup!
+            const isConfirmed = confirm("Are you sure you want to log out?");
+            
+            if (isConfirmed) {
+                // User clicked "OK"
+                // Clear the saved user session data 
+                localStorage.clear(); 
+                sessionStorage.clear();
+                
+                // Redirect back to your Login page (Change 'index.html' if your login page is named differently)
+                window.location.href = 'index.html'; 
+            } else {
+                // User clicked "Cancel" - do nothing!
+                console.log("Logout cancelled");
+            }
+        }
+    </script>
+</body>
+</html>

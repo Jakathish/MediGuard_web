@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MedicGuard - Login</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js" defer></script>
+</head>
+<body>
+    <div class="auth-wrapper">
+        <div class="auth-card" id="loginForm">
+            <!-- Icon/Logo Placeholder -->
+            <img src="logo.png" 
+style="width:64px;height:64px;border-radius:12px;
+margin-bottom:12px;display:block;margin-left:auto;
+margin-right:auto;">
+            <h2>Welcome Back</h2>
+            <p>Enter your credentials to access your dashboard</p>
+            
+            <div id="loginAlert"></div>
+            
+            <form onsubmit="handleLogin(event)">
+                <div class="form-group">
+                    <label for="email">Email Address</label>
+                    <input type="email" id="email" class="form-control" required placeholder="name@example.com">
+                </div>
+                <div class="form-group">
+                    <label for="password">Password</label>
+                    <input type="password" id="password" class="form-control" required placeholder="••••••••">
+                </div>
+                <button type="submit" class="btn btn-primary">Sign In</button>
+            </form>
+            
+            <div class="auth-links">
+                <p>New here? <a onclick="toggleForms()">Create an account</a></p>
+                <p style="margin-top: 8px;"><a href="#">Forgot your password?</a></p>
+            </div>
+        </div>
+
+        <div class="auth-card" id="registerForm" style="display: none;">
+            <img src="logo.png" 
+style="width:64px;height:64px;border-radius:12px;
+margin-bottom:12px;display:block;margin-left:auto;
+margin-right:auto;">
+            <h2>Create Account</h2>
+            <p>Join MedicGuard today to manage expiry risks</p>
+            
+            <div id="registerAlert"></div>
+            
+            <form onsubmit="handleRegister(event)">
+                <div class="form-group">
+                    <label for="regName">Full Name</label>
+                    <input type="text" id="regName" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label for="regEmail">Email Address</label>
+                    <input type="email" id="regEmail" class="form-control" required>
+                </div>
+                <!-- 🔥 ADD THESE TWO BOXES RIGHT HERE -->
+                <div class="form-group">
+                    <label for="regPhone">Phone Number</label>
+                    <input type="tel" id="regPhone" class="form-control" required minlength="10" maxlength="10" pattern="[0-9]+" placeholder="10 Digits">
+                </div>
+                <div class="form-group">
+                    <label for="regDob">Date of Birth</label>
+                    <input type="date" id="regDob" class="form-control" required>
+                </div>
+                <!-- 🔥 END OF ADDITION -->
+                <div class="form-group">
+                    <label for="regPassword">Password</label>
+                    <input type="password" id="regPassword" class="form-control" required minlength="6">
+                </div>
+                <button type="submit" class="btn btn-primary">Sign Up</button>
+            </form>
+            
+            <div class="auth-links">
+                <p>Already have an account? <a onclick="toggleForms()">Sign in instead</a></p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function toggleForms() {
+            const login = document.getElementById('loginForm');
+            const register = document.getElementById('registerForm');
+            if (login.style.display === 'none') {
+                login.style.display = 'block';
+                register.style.display = 'none';
+            } else {
+                login.style.display = 'none';
+                register.style.display = 'block';
+            }
+        }
+        // 🔥 Added a helper function to check constraints
+        function validatePassword(password) {
+            if (password.length < 8) return "Password must be at least 8 characters";
+            if (!/[A-Z]/.test(password)) return "Password must contain at least 1 uppercase letter";
+            if (!/[0-9]/.test(password)) return "Password must contain at least 1 number";
+            if (!/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/.test(password)) return "Password must contain at least 1 symbol";
+            return null; // Passed all checks!
+        }
+        async function handleLogin(e) {
+            e.preventDefault();
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            
+            // Validate password formats before wasting a network request
+            const passwordError = validatePassword(password);
+            if (passwordError) {
+                showAlert('loginAlert', 'alert error', passwordError);
+                return; 
+            }
+            
+            // Assume login.php expects POST data and returns user details on success
+            const response = await apiPost('login.php', { email, password });
+            
+            if (response.success) {
+                // If backend returns a user object or just ID
+                const userId = response.user_id || response.data?.id || '1'; // Fallback for demo
+                setUserId(userId);
+                window.location.href = 'dashboard.html';
+            } else {
+                showAlert('loginAlert', 'alert error', response.message || 'Invalid credentials');
+            }
+        }
+        async function handleRegister(e) {
+            e.preventDefault();
+            const name = document.getElementById('regName').value;
+            const email = document.getElementById('regEmail').value;
+            const password = document.getElementById('regPassword').value;
+            
+            // 🔥 GRAB THE NEW FIELDS HERE!
+            const phone = document.getElementById('regPhone').value;
+            const dob = document.getElementById('regDob').value;
+            // Validate strict password rules!
+            const passwordError = validatePassword(password);
+            if (passwordError) {
+                showAlert('registerAlert', 'alert error', passwordError);
+                return; 
+            }
+            
+            // 🔥 MAKE SURE YOU SEND phone AND dob IN THIS payload!
+            const response = await apiPost('register.php', { name, email, password, phone, dob });
+            
+            if (response.success) {
+                showAlert('registerAlert', 'alert success', 'Registration successful! Please sign in.');
+                setTimeout(toggleForms, 2000); // Switch to login
+            } else {
+                showAlert('registerAlert', 'alert error', response.message || 'Failed to register');
+            }
+        }
+    </script>
+</body>
+</html>

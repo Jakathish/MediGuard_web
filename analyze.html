@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Scanner - MedicGuard</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js"></script>
+    <style>
+        .upload-area {
+            border: 2px dashed var(--primary);
+            border-radius: var(--radius);
+            padding: 40px;
+            text-align: center;
+            background-color: rgba(79, 70, 229, 0.05);
+            cursor: pointer;
+            transition: all 0.3s;
+            margin-bottom: 24px;
+        }
+        .upload-area:hover { background-color: rgba(79, 70, 229, 0.1); }
+        .upload-icon { font-size: 48px; margin-bottom: 16px; }
+        #previewImage { max-width: 100%; height: auto; max-height: 300px; border-radius: 8px; display: none; margin: 0 auto 20px auto; }
+        .spinner { border: 4px solid var(--border); border-top: 4px solid var(--primary); border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; margin: 0 auto; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        #analyzingState, #resultState { display: none; }
+    </style>
+</head>
+<body>
+    <div class="app-layout">
+        <aside class="sidebar">
+            <img src="logo.png"
+style="width:44px;height:44px;border-radius:10px;
+margin-bottom:8px;display:block;">
+            <ul class="nav-links">
+                <li><a href="dashboard.html">📊 Dashboard</a></li>
+                <li><a href="analyze.html" class="active">📸 AI Scanner</a></li>
+                <li><a href="inventory.html">💊 Inventory</a></li>
+                <li><a href="reports.html">📈 Reports</a></li>
+                <li><a href="profile.html">👤 Profile</a></li>
+                <li><a href="privacy.html">🔒 Privacy</a></li>
+            </ul>
+        </aside>
+
+        <main class="main-content">
+            <header class="header">
+                <div class="header-title"><h1>AI Medicine Scanner</h1><p>Upload a photo of a medicine label to predict expiry risks</p></div>
+                <button class="logout-btn">Log Out</button>
+            </header>
+            <div id="scanAlert"></div>
+            <div class="card-panel" style="max-width: 600px; margin: 0 auto;">
+                <div id="uploadState">
+                    <input type="file" id="fileInput" accept="image/*" style="display: none;" onchange="handleImageSelect(event)">
+                    <div class="upload-area" onclick="document.getElementById('fileInput').click()">
+                        <div class="upload-icon">📸</div>
+                        <h3>Click to upload Medicine Label</h3>
+                        <p style="color: var(--text-muted); margin-top: 8px;">Supports JPG, PNG (Max 5MB)</p>
+                    </div>
+                </div>
+                <div id="analyzingState" style="text-align: center; padding: 40px 0;">
+                    <img id="previewImage" alt="Preview">
+                    <div class="spinner"></div><h3 style="margin-top: 16px;">AI is analyzing label...</h3>
+                    <p style="color: var(--text-muted);">Testing Gemini fallback servers...</p>
+                </div>
+                <div id="resultState">
+                    <div class="card-title"><h3>AI Extraction Result</h3></div>
+                    <form id="resultForm" onsubmit="saveExtractedMedicine(event)">
+                        <div class="form-group"><label>Medicine Name</label><input type="text" id="aiName" class="form-control" required></div>
+                        <div class="form-group"><label>Dosage Strength</label><input type="text" id="aiStrength" class="form-control"></div>
+                        <div class="form-group"><label>Expiry Date</label><input type="date" id="aiExpiry" class="form-control" required></div>
+                        <div class="flex-between gap-4" style="margin-top: 24px;">
+                            <button type="button" class="btn btn-secondary" onclick="resetScanner()">Scan Another</button>
+                            <button type="submit" class="btn btn-primary">Save to Inventory</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        // 🛑 PASTE YOUR IDENTICAL GOOGLE GEMINI API KEY HERE!
+        const GEMINI_API_KEY = "AIzaSyBTEtQ5S2rbPYNHSSURJsI4YPusj4vQV2I";
+        
+        // Exact fallback array protecting you from Google model updates
+        const GEMINI_MODELS = [
+            "gemini-2.5-flash",
+            "gemini-2.0-flash",
+            "gemini-1.5-flash-latest"
+        ];
+
+        function resetScanner() {
+            document.getElementById('fileInput').value = '';
+            document.getElementById('uploadState').style.display = 'block';
+            document.getElementById('analyzingState').style.display = 'none';
+            document.getElementById('resultState').style.display = 'none';
+        }
+
+        async function handleImageSelect(event) {
+            const file = event.target.files[0];
+            if(!file) return;
+
+            document.getElementById('uploadState').style.display = 'none';
+            document.getElementById('analyzingState').style.display = 'block';
+            
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = async () => {
+                    const canvas = document.createElement('canvas');
+                    let width = img.width, height = img.height;
+                    const maxSize = 1024;
+                    if (width > height && width > maxSize) { height *= maxSize / width; width = maxSize; } 
+                    else if (height > maxSize) { width *= maxSize / height; height = maxSize; }
+                    canvas.width = width; canvas.height = height;
+                    canvas.getContext('2d').drawImage(img, 0, 0, width, height);
+                    const base64Data = canvas.toDataURL('image/jpeg', 0.8);
+                    document.getElementById('previewImage').src = base64Data;
+                    document.getElementById('previewImage').style.display = 'block';
+                    
+                    // Trigger the rock solid AI loop
+                    await attemptGeminiModel(0, base64Data, "Unknown API Error");
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        async function attemptGeminiModel(modelIndex, base64Image, lastErrorMsg) {
+            // Safety Check if the key placeholder wasn't removed
+            if (GEMINI_API_KEY.includes("YOUR_NEW")) {
+                showAlert('scanAlert', 'alert error', 'You forgot to paste your new Gemini API Key!');
+                resetScanner();
+                return;
+            }
+
+            // Exited array safely catching the last definitive API reason
+            if (modelIndex >= GEMINI_MODELS.length) {
+                showAlert('scanAlert', 'alert error', 'All models failed: ' + lastErrorMsg);
+                resetScanner();
+                return;
+            }
+
+            const currentModel = GEMINI_MODELS[modelIndex];
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${currentModel}:generateContent?key=${GEMINI_API_KEY}`;
+
+            // ⚠️ Crucial for Gemini REST payload: Javascript canvas.toDataUrls include prefixes!
+            // We MUST split off the "data:image/jpeg;base64," tag so Google only reads the real image bits!
+            const pureBase64 = base64Image.split(',')[1];
+
+            try {
+                const response = await fetch(url, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        "contents": [{
+                            "parts": [
+                                { "text": "This is a medicine label. Extract exactly these 3 fields.\nReply ONLY with this JSON, no extra text, no markdown:\n{\"name\": \"\", \"expiry\": \"\", \"strength\": \"\"}\n\n- name: product name\n- expiry: YYYY-MM-DD\n- strength: dosage (e.g. 50 mg)" },
+                                { "inline_data": { "mime_type": "image/jpeg", "data": pureBase64 } }
+                            ]
+                        }]
+                    })
+                });
+
+                const jsonStr = await response.json();
+
+                // If Google rejects you (like if a model URL doesn't exist), grab its specific error text!
+                if (!response.ok) {
+                    const errorMsg = jsonStr.error?.message || `API error ${response.status}`;
+                    throw new Error(errorMsg);
+                }
+
+                if (!jsonStr.candidates || !jsonStr.candidates[0] || !jsonStr.candidates[0].content) {
+                    throw new Error("AI returned a corrupted response.");
+                }
+
+                // Dig matching Android extraction target
+                let output = jsonStr.candidates[0].content.parts[0].text.trim();
+                
+                output = output.replace(/```json/g, "").replace(/```/g, "").trim();
+                const start = output.indexOf('{');
+                const end = output.lastIndexOf('}');
+                const result = JSON.parse(output.substring(start, end + 1));
+
+                document.getElementById('analyzingState').style.display = 'none';
+                document.getElementById('resultState').style.display = 'block';
+                
+                document.getElementById('aiName').value = result.name || "";
+                document.getElementById('aiStrength').value = result.strength || "";
+                if (result.expiry && result.expiry.length >= 10) {
+                   document.getElementById('aiExpiry').value = result.expiry.substring(0, 10);
+                }
+
+            } catch (err) {
+                console.warn(`Model ${currentModel} failed:`, err.message);
+                
+                // Keep searching down array until we lock a valid model silently resolving
+                await attemptGeminiModel(modelIndex + 1, base64Image, err.message);
+            }
+        }
+
+        async function saveExtractedMedicine(e) {
+            e.preventDefault();
+            const name = document.getElementById('aiName').value;
+            const expiry = document.getElementById('aiExpiry').value;
+            const response = await apiPost('add_medicine.php', { user_id: getUserId(), name: name, expiry_date: expiry });
+            if(response.success) {
+                showAlert('scanAlert', 'alert success', 'Medicine Added successfully!');
+                setTimeout(() => window.location.href = 'inventory.html', 1500);
+            } else showAlert('scanAlert', 'alert error', 'Failed to save to database.');
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - MedicGuard</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js"></script>
+</head>
+<body>
+    <div class="app-layout">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <img src="logo.png"
+style="width:44px;height:44px;border-radius:10px;
+margin-bottom:8px;display:block;">
+                <h2>MedicGuard</h2>
+            </div>
+            <ul class="nav-links">
+                <li><a href="dashboard.html" class="active">📊 Dashboard</a></li>
+                <li><a href="analyze.html">📸 AI Scanner</a></li>
+                <li><a href="inventory.html">💊 Inventory</a></li>
+                <li><a href="reports.html">📈 Reports</a></li>
+                <li><a href="profile.html">👤 Profile</a></li>
+                <li><a href="privacy.html">🔒 Privacy</a></li>
+            </ul>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="header">
+                <div class="header-title">
+                    <h1>Dashboard</h1>
+                    <p>Overview of your medicine stock and expiry risks.</p>
+                </div>
+                <button class="logout-btn" onclick="handleLogout()">Log Out</button>
+            </header>
+
+            <div id="dashAlert"></div>
+
+            <!-- Statistics Grid -->
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-info">
+                        <h3>Safe Stock</h3>
+                        <p id="stat-safe">0</p>
+                    </div>
+                    <div class="stat-icon icon-safe">✅</div>
+                </div>
+                
+                <div class="stat-card">
+                    <div class="stat-info">
+                        <h3>Expiring Soon</h3>
+                        <p id="stat-risk">0</p>
+                    </div>
+                    <div class="stat-icon icon-risk">⚠️</div>
+                </div>
+
+                <div class="stat-card">
+                    <div class="stat-info">
+                        <h3>Expired</h3>
+                        <p id="stat-danger">0</p>
+                    </div>
+                    <div class="stat-icon icon-danger">❌</div>
+                </div>
+                
+                <div class="stat-card">
+                    <div class="stat-info">
+                        <h3>Total Alerts</h3>
+                        <p id="stat-attention">0</p>
+                    </div>
+                    <div class="stat-icon icon-primary">🔔</div>
+                </div>
+            </div>
+
+            <!-- Action List / Notifications -->
+            <div class="card-panel" style="margin-top: 32px;">
+                <div class="card-title">
+                    <h3>Urgent Actions Required</h3>
+                </div>
+                <div class="table-responsive">
+                    <table id="actionsTable">
+                        <thead>
+                            <tr>
+                                <th>Medicine Name</th>
+                                <th>Expiry Date</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td colspan="3" style="text-align: center; color: var(--text-muted);">Loading...</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            loadDashboard(); // Load your dashboard numbers
+            // 🔥 FOOLPROOF FIX: We clone the button to destroy any hidden app.js listeners!
+            const oldLogoutBtn = document.querySelector('.logout-btn');
+            const newLogoutBtn = oldLogoutBtn.cloneNode(true);
+            oldLogoutBtn.parentNode.replaceChild(newLogoutBtn, oldLogoutBtn); // Swap it out
+            // Attach our shiny new popup box!
+            newLogoutBtn.addEventListener('click', function(e) {
+                e.preventDefault(); // Stop default HTML actions
+                // 🚨 NATIVE POPUP DIALOG
+                if (confirm("Are you sure you want to log out?")) {
+                    
+                    localStorage.clear(); 
+                    sessionStorage.clear();
+                    
+                    // NOTE: If your login page is named something else (like 'login.html'), change 'index.html' below!
+                    window.location.href = 'index.html'; 
+                } 
+                // If they click Cancel, nothing happens.
+            });
+        });
+        async function loadDashboard() {
+            const userId = getUserId();
+            if(!userId) return; // Handled by checkAuth
+            const response = await apiGet('get_dashboard.php', { user_id: userId });
+            
+            if(response.success) {
+                const { safe, risk, expired, attention_count, actions } = response;
+                
+                document.getElementById('stat-safe').innerText = safe || 0;
+                document.getElementById('stat-risk').innerText = risk || 0;
+                document.getElementById('stat-danger').innerText = expired || 0;
+                document.getElementById('stat-attention').innerText = attention_count || 0;
+                renderActionsTable(actions);
+            } else {
+                showAlert('dashAlert', 'alert error', 'Cannot load dashboard: ' + response.message);
+            }
+        }
+        function renderActionsTable(actions) {
+            const tbody = document.querySelector('#actionsTable tbody');
+            tbody.innerHTML = '';
+            
+            if(!actions || actions.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="3" style="text-align: center; color: var(--text-muted);">No urgent actions needed! 🎉</td></tr>`;
+                return;
+            }
+            actions.forEach(item => {
+                const status = getExpiryStatus(item.expiry_date);
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td style="font-weight: 500;">${item.name}</td>
+                    <td>${formatDate(item.expiry_date)}</td>
+                    <td><span class="badge ${status.class}">${status.label}</span></td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+    </script>
+</body>
+</html>

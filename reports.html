@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reports & Forecasting - MedicGuard</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        .chart-container {
+            position: relative;
+            height: 300px;
+            width: 100%;
+        }
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-layout">
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <img src="logo.png"
+style="width:44px;height:44px;border-radius:10px;
+margin-bottom:8px;display:block;">
+                <h2>MedicGuard</h2>
+            </div>
+            <ul class="nav-links">
+                <li><a href="dashboard.html">📊 Dashboard</a></li>
+                <li><a href="analyze.html">📸 AI Scanner</a></li>
+                <li><a href="inventory.html">💊 Inventory</a></li>
+                <li><a href="reports.html" class="active">📈 Reports</a></li>
+                <li><a href="profile.html">👤 Profile</a></li>
+                <li><a href="privacy.html">🔒 Privacy</a></li>
+            </ul>
+        </aside>
+
+        <main class="main-content">
+            <header class="header">
+                <div class="header-title">
+                    <h1>Forecast & Analytics</h1>
+                    <p>Detailed breakdown of your medicine inventory</p>
+                </div>
+                <div class="flex-between gap-4">
+                    <button class="btn btn-secondary" onclick="downloadCSV()">⬇️ Export CSV</button>
+                    <button class="logout-btn" onclick="handleLogout()">Log Out</button>
+                </div>
+            </header>
+
+            <div id="reportAlert"></div>
+
+            <div class="grid-2">
+                <div class="card-panel">
+                    <div class="card-title">
+                        <h3>Inventory Health</h3>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="healthChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="card-panel">
+                    <div class="card-title">
+                        <h3>Upcoming Expirations Forecast</h3>
+                    </div>
+                    <div class="chart-container">
+                        <canvas id="forecastChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        let fullMedicineData = [];
+        
+        document.addEventListener('DOMContentLoaded', async () => {
+            const userId = getUserId();
+            if(!userId) return;
+
+            // Load Dashboard numbers for Pie Chart
+            const dashRes = await apiGet('get_dashboard.php', { user_id: userId });
+            if (dashRes.success) {
+                renderHealthChart(dashRes.safe || 0, dashRes.risk || 0, dashRes.expired || 0);
+            }
+
+            // Load All Medicines for Bar Chart & CSV
+            const medRes = await apiGet('get_medicines.php', { user_id: userId });
+            if (medRes.success && medRes.data) {
+                fullMedicineData = medRes.data;
+                renderForecastChart(medRes.data);
+            }
+        });
+
+        function renderHealthChart(safe, risk, expired) {
+            const ctx = document.getElementById('healthChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Safe', 'Expiring Soon', 'Expired'],
+                    datasets: [{
+                        data: [safe, risk, expired],
+                        backgroundColor: ['#10b981', '#f59e0b', '#ef4444'],
+                        borderWidth: 0
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { position: 'bottom' } },
+                    cutout: '70%'
+                }
+            });
+        }
+
+        function renderForecastChart(medicines) {
+            // Group medicines by month-year of expiration
+            const counts = {};
+            medicines.forEach(m => {
+                if(!m.expiry_date) return;
+                const date = new Date(m.expiry_date);
+                const key = date.toLocaleString('default', { month: 'short', year: 'numeric' });
+                counts[key] = (counts[key] || 0) + 1;
+            });
+
+            // Sort keys by date
+            const sortedKeys = Object.keys(counts).sort((a,b) => new Date(a) - new Date(b));
+            const dataValues = sortedKeys.map(k => counts[k]);
+
+            const ctx = document.getElementById('forecastChart').getContext('2d');
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: sortedKeys,
+                    datasets: [{
+                        label: 'Medicines Expiring',
+                        data: dataValues,
+                        backgroundColor: 'rgba(79, 70, 229, 0.8)',
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { beginAtZero: true, ticks: { stepSize: 1 } }
+                    }
+                }
+            });
+        }
+
+        function downloadCSV() {
+            if (fullMedicineData.length === 0) {
+                showAlert('reportAlert', 'alert error', 'No data available to export.');
+                return;
+            }
+
+            let csv = 'ID,Name,Expiry Date\n';
+            fullMedicineData.forEach(row => {
+                // Escape quotes
+                let name = row.name ? row.name.replace(/"/g, '""') : '';
+                csv += `${row.id},"${name}",${row.expiry_date}\n`;
+            });
+
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const link = document.createElement("a");
+            const url = URL.createObjectURL(blob);
+            link.setAttribute("href", url);
+            link.setAttribute("download", "medicguard_inventory.csv");
+            link.style.visibility = 'hidden';
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+        function handleLogout() {
+            // This triggers the native browser popup!
+            const isConfirmed = confirm("Are you sure you want to log out?");
+            
+            if (isConfirmed) {
+                // User clicked "OK"
+                // Clear the saved user session data 
+                localStorage.clear(); 
+                sessionStorage.clear();
+                
+                // Redirect back to your Login page (Change 'index.html' if your login page is named differently)
+                window.location.href = 'index.html'; 
+            } else {
+                // User clicked "Cancel" - do nothing!
+                console.log("Logout cancelled");
+            }
+        }
+    </script>
+</body>
+</html>

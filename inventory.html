@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventory - MedicGuard</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="app.js"></script>
+</head>
+<body>
+    <div class="app-layout">
+        <!-- Sidebar Navigation -->
+        <aside class="sidebar">
+            <div class="sidebar-header">
+                <img src="logo.png"
+style="width:44px;height:44px;border-radius:10px;
+margin-bottom:8px;display:block;">
+                <h2>MedicGuard</h2>
+            </div>
+            <ul class="nav-links">
+                <li><a href="dashboard.html">📊 Dashboard</a></li>
+                <li><a href="analyze.html">📸 AI Scanner</a></li>
+                <li><a href="inventory.html" class="active">💊 Inventory</a></li>
+                <li><a href="reports.html">📈 Reports</a></li>
+                <li><a href="profile.html">👤 Profile</a></li>
+                <li><a href="privacy.html">🔒 Privacy</a></li>
+            </ul>
+        </aside>
+
+        <!-- Main Content -->
+        <main class="main-content">
+            <header class="header">
+                <div class="header-title">
+                    <h1>Medicine Inventory</h1>
+                    <p>Track your medicine stock and expiration dates</p>
+                </div>
+                <div class="flex-between gap-4">
+                    <button class="btn btn-primary" onclick="openModal('addMedicineModal')">+ Add Medicine</button>
+                    <button class="logout-btn" onclick="handleLogout()">Log Out</button>
+                </div>
+            </header>
+
+            <div id="invAlert"></div>
+
+            <!-- Medicines Table -->
+            <div class="card-panel">
+                <div class="card-title">
+                    <h3>Your Medicines</h3>
+                    
+                    <div>
+                        <input type="text" id="searchInput" class="form-control" style="width: 250px; display:inline-block;" placeholder="Search medicines..." onkeyup="searchMedicine()">
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table id="medicinesTable">
+                        <thead>
+                            <tr>
+                                <th>Name</th>
+                                <th>Expiry Date</th>
+                                <th>Status</th>
+                                <th>Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td colspan="4" style="text-align: center;">Loading medicines...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- Add Medicine Modal -->
+    <div class="modal-backdrop" id="addMedicineModal">
+        <div class="modal">
+            <div class="modal-header">
+                <h2>Add New Medicine</h2>
+                <button class="close-btn" onclick="closeModal('addMedicineModal')">&times;</button>
+            </div>
+            <form id="addMedForm" onsubmit="handleAddMedicine(event)">
+                <div class="form-group">
+                    <label for="medName">Medicine Name</label>
+                    <input type="text" id="medName" class="form-control" required>
+                </div>
+                <div class="form-group">
+                    <label for="medExpiry">Expiry Date</label>
+                    <input type="date" id="medExpiry" class="form-control" required>
+                </div>
+                <div class="flex-between gap-4 mt-4">
+                    <button type="button" class="btn btn-secondary" onclick="closeModal('addMedicineModal')">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save Medicine</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => loadMedicines());
+        
+        // Modal Logic
+        function openModal(id) {
+            document.getElementById(id).classList.add('active');
+        }
+        function closeModal(id) {
+            document.getElementById(id).classList.remove('active');
+        }
+
+        async function loadMedicines(searchQuery = '') {
+            const userId = getUserId();
+            const params = { user_id: userId };
+            if (searchQuery) {
+                params.search = searchQuery;
+            }
+
+            const response = await apiGet('get_medicines.php', params);
+            renderTable(response.data || []);
+        }
+
+        let searchTimeout;
+        function searchMedicine() {
+            clearTimeout(searchTimeout);
+            const query = document.getElementById('searchInput').value;
+            searchTimeout = setTimeout(() => {
+                loadMedicines(query);
+            }, 300); // 300ms debounce
+        }
+
+        function renderTable(medicines) {
+            const tbody = document.querySelector('#medicinesTable tbody');
+            tbody.innerHTML = '';
+            
+            if (medicines.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: var(--text-muted);">No medicines found.</td></tr>`;
+                return;
+            }
+
+            medicines.forEach(item => {
+                const status = getExpiryStatus(item.expiry_date);
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td style="font-weight: 500;">${item.name}</td>
+                    <td>${formatDate(item.expiry_date)}</td>
+                    <td><span class="badge ${status.class}">${status.label}</span></td>
+                    <td>
+                        <button class="btn-secondary" style="padding: 4px 8px; font-size: 13px; border-radius: 4px;" onclick="deleteMedicine(${item.id})">Delete</button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            });
+        }
+
+        async function handleAddMedicine(e) {
+            e.preventDefault();
+            const name = document.getElementById('medName').value;
+            const expiry = document.getElementById('medExpiry').value;
+            const user_id = getUserId();
+
+            const response = await apiPost('add_medicine.php', { user_id, name, expiry_date: expiry });
+            
+            if (response.success) {
+                closeModal('addMedicineModal');
+                document.getElementById('addMedForm').reset();
+                showAlert('invAlert', 'alert success', 'Medicine added successfully');
+                loadMedicines();
+            } else {
+                alert('Add Failed: ' + (response.message || 'Error occurred'));
+            }
+        }
+
+        async function deleteMedicine(id) {
+            if(!confirm("Are you sure you want to delete this medicine?")) return;
+            
+            const response = await apiPost('delete_medicine.php', { id, user_id: getUserId() });
+            if (response.success || response.status === 'ok') {
+                showAlert('invAlert', 'alert success', 'Medicine deleted.');
+                loadMedicines();
+            } else {
+                alert("Could not delete item.");
+            }
+        }
+        function handleLogout() {
+            // This triggers the native browser popup!
+            const isConfirmed = confirm("Are you sure you want to log out?");
+            
+            if (isConfirmed) {
+                // User clicked "OK"
+                // Clear the saved user session data 
+                localStorage.clear(); 
+                sessionStorage.clear();
+                
+                // Redirect back to your Login page (Change 'index.html' if your login page is named differently)
+                window.location.href = 'index.html'; 
+            } else {
+                // User clicked "Cancel" - do nothing!
+                console.log("Logout cancelled");
+            }
+        }
+    </script>
+</body>
+</html>
